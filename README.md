@@ -6,28 +6,20 @@ A Glass Receipt is a report bundled with the raw evidence behind it and a small 
 report's word: it recomputes every number it can from the raw logs and fails if the report disagrees, even when a forger
 has rebuilt the hash manifest.
 
-```
-cd bundle-protoprimer-143
-python verify.py
-```
+Run the current verifier from the repository root with Python 3.8 or later. It uses only the standard library.
 
-Python 3.8+, standard library only, offline, about one second. Expected output (last four lines):
-
-```
-REPLAY: PASS (53 cells recomputed from raw logs)
-ROW: PASS
-ROOT: 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2
-VERDICT: VERIFIED
+```sh
+python verify.py --bundle bundle-protoprimer-143 --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2
 ```
 
-`ROOT` is the SHA-256 of the bundle's manifest. This line and the git history are its published anchor.
-From the repo root, `python verify.py --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2` checks
-every bundle with the root copy of the verifier (never the bundle's own) and also requires the published root:
-`VERDICT: VERIFIED (root matches the published root)`. Without `--root` it says `VERIFIED (root not checked: pass --root <published hex>)`.
+The check runs offline. Look for 53 recomputed cells, `ROOT CHECK: PASS` and
+`VERDICT: VERIFIED (root matches the published root)`. A different hash must give a nonzero exit status.
+The hash pins the manifest. To establish provenance, compare it with a copy you obtained independently.
+Without `--root`, the verifier checks internal consistency only.
 
-**Use `--root` only from the repo root.** The bundle's own `verify.py` is part of the sealed bundle and predates `--root`:
-inside `bundle-protoprimer-143/` it ignores the flag, so a wrong root there still prints `VERDICT: VERIFIED`. It is left
-unchanged because editing it would change the published root. (Found by a clean-VM reproduction, `repro/` on PR #1.)
+**Already inside the bundle?** Run `python ../verify.py --bundle . --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2`.
+The sealed copy of `verify.py` inside the bundle ignores command-line flags. Changing that historical file
+would change the published hash. See the [original reproduction](https://github.com/NexumCorpus/glass-receipt/pull/1).
 
 **Don't take the verifier's word either.** `python selftest.py` (same requirements, under a second) forges two copies of
 the bundle with the manifest rebuilt and checks what the verifier says about each:
@@ -77,7 +69,7 @@ exact line, in 116 s. That makes 6 of 6 correct calls across 3 trials.
 
 ## Files
 
-- `verify.py`: the verifier (also copied into each bundle).
+- `verify.py`: the current verifier. Use this copy for all bundles.
 - `make_bundle.py`: how the bundle is built from the triage logs (author paths are local; shown for transparency).
 - `selftest.py`: the forgery check above.
 - `TRIAL-1.md` to `TRIAL-3.md`: trial protocols, kill rules written before each ran, and results.

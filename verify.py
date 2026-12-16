@@ -1,6 +1,6 @@
 """verify.py - check a Glass Receipt bundle without trusting its author. Python 3.8+, standard library only, offline.
 
-    python verify.py            # run inside the bundle folder; exit 0 = VERIFIED, 1 = NOT VERIFIED
+    python verify.py            # run from the repository root; exit 0 = VERIFIED, 1 = NOT VERIFIED
     python verify.py --root <hex>   # also require ROOT to equal the root the author published (e.g. in a git commit)
 
 Three checks:
@@ -14,6 +14,7 @@ commit); a match means you hold exactly the bundle that was published. Pass it a
 without --root the verdict says "VERIFIED (root not checked)", because the checks above prove the bundle is consistent,
 not that it is the bundle that was published.
 """
+import argparse
 import hashlib
 import json
 import re
@@ -148,34 +149,41 @@ def row():
     return []
 
 
-def run_bundles():
+def run_bundles(want):
     """run from the repo root: check every bundle folder below with THIS file's code, never with the bundle's own
     verify.py (a bundle is untrusted input). Any nonzero or signal exit counts as a failure."""
     import subprocess
     bundles = sorted(p.parent for p in HERE.glob("*/MANIFEST.sha256"))
     if not bundles:
-        print("no bundle here: cd into a bundle folder (one with MANIFEST.sha256) and run python verify.py")
+        print("no bundles found. Supply --bundle PATH to select a bundle.")
         return 2
     failed = False
     for b in bundles:
         print(f"== {b.name}", flush=True)
-        extra = ["--root", arg("--root")] if arg("--root") else []
+        extra = ["--root", want] if want else []
         rc = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--bundle", str(b), *extra]).returncode
         failed = failed or rc != 0
     return 1 if failed else 0
 
 
-def arg(flag):
-    return sys.argv[sys.argv.index(flag) + 1].strip().lower() if flag in sys.argv[:-1] else None
-
-
 def main():
     global HERE, EV
-    if "--bundle" in sys.argv:
-        HERE = Path(sys.argv[sys.argv.index("--bundle") + 1]).resolve()
+    parser = argparse.ArgumentParser(description="Check evidence and optionally pin its manifest.", allow_abbrev=False)
+    parser.add_argument("--root", action="append", metavar="SHA256", help="expected published manifest hash")
+    parser.add_argument("--bundle", action="append", type=Path, metavar="PATH", help="check just this directory")
+    args = parser.parse_args()
+    if args.root and (len(args.root) != 1 or not re.fullmatch(r"[0-9a-fA-F]{64}", args.root[0])):
+        parser.error("supply --root once with exactly 64 hexadecimal digits")
+    want = args.root[0].lower() if args.root else None
+    if args.bundle:
+        if len(args.bundle) != 1:
+            parser.error("supply --bundle only once")
+        HERE = args.bundle[0].resolve()
+        if not (HERE / "MANIFEST.sha256").is_file():
+            parser.error("bundle must contain MANIFEST.sha256")
         EV = HERE / "evidence"
     elif not (HERE / "report.md").exists():
-        return run_bundles()
+        return run_bundles(want)
     ip, root = integrity()
     rp, n = replay()
     ap = row()
@@ -184,7 +192,6 @@ def main():
         print(f"{name}: {'PASS' if not probs else 'FAIL'}{extra}")
         for p in probs:
             print(f"  - {p}")
-    want = arg("--root")
     print(f"ROOT: {root}")
     if want:
         print(f"ROOT CHECK: {'PASS' if want == root else 'FAIL'} (published root {want})")

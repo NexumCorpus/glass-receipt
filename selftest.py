@@ -55,6 +55,26 @@ def main():
         ("prose forged: 'Correct, minimal' -> 'Correct, elegant'", ("Correct, minimal", "Correct, elegant"), False, False),
     ]
     failed = 0
+    # Exercise the public CLI, including the path which dispatches to child processes.
+    wrong = "0" * 64
+    for args, status, expected in [
+        (["--root", PUBLISHED_ROOT], 0, "VERDICT: VERIFIED (root matches"),
+        (["--root", wrong], 1, "VERDICT: NOT VERIFIED"),
+        (["--bundle", str(BUNDLE), "--root=" + wrong], 1, "VERDICT: NOT VERIFIED"),
+        ([], 0, "root not checked"),
+        (["--root"], 2, "error:"),
+        (["--root="], 2, "error:"),
+        (["--root", "x" * 64], 2, "error:"),
+        (["--roo", wrong], 2, "error:"),
+        (["--root", PUBLISHED_ROOT, "--root", wrong], 2, "error:"),
+        (["--bundle", str(BUNDLE), "--bundle", "."], 2, "error:"),
+    ]:
+        proc = subprocess.run([sys.executable, "-I", str(HERE / "verify.py"), *args],
+                              capture_output=True, text=True, cwd=HERE)
+        if (proc.returncode != status or expected not in proc.stdout + proc.stderr
+                or (status and "VERDICT: VERIFIED" in proc.stdout)):
+            failed += 1
+            print("FAIL CLI", args, proc.returncode, proc.stdout, proc.stderr)
     with tempfile.TemporaryDirectory() as tmp:
         for i, (name, edit, want_verified, want_root_match) in enumerate(cases, 1):
             b = Path(tmp) / f"case{i}"
