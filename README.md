@@ -1,11 +1,10 @@
 # Glass Receipt
 
-**Check a test report against its evidence, offline.** A reviewer picks the runs that
-must be present. The verifier compares the reported counts with the captured summaries
-and can compare the entire receipt with a manifest hash the reviewer already has.
+A test can fail and the report can still be right.
 
-A report can describe a failing test accurately. A receipt with missing tests can carry
-a perfectly matching manifest. Glass Receipt distinguishes those cases.
+Glass Receipt checks the counts in a report against saved test summaries.
+You [choose which runs must be present](test_verify.py) and can supply a trusted manifest
+hash. The verifier can’t tell you whether the tests actually ran.
 
 ## Check a real report
 
