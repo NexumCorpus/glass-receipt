@@ -22,5 +22,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python verify.py --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2
       - run: python selftest.py
-      - run: python verify.py
+      - run: python -B -m unittest -v
+      - run: python -I ../verify.py --bundle . --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2
         working-directory: bundle-protoprimer-143

@@ -1,82 +1,95 @@
 # Glass Receipt
 
-**Work a stranger can check in one command, without trusting us.**
+**Check a test report against its evidence, offline.** A reviewer picks the runs that
+must be present. The verifier compares the reported counts with the captured summaries
+and can compare the entire receipt with a manifest hash the reviewer already has.
 
-A Glass Receipt is a report bundled with the raw evidence behind it and a small verifier. The verifier does not take the
-report's word: it recomputes every number it can from the raw logs and fails if the report disagrees, even when a forger
-has rebuilt the hash manifest.
+A report can describe a failing test accurately. A receipt with missing tests can carry
+a perfectly matching manifest. Glass Receipt distinguishes those cases.
 
-Run the current verifier from the repository root with Python 3.8 or later. It uses only the standard library.
+## Check a real report
+
+Use Python 3.8+ and a trusted checkout. No packages or network access are needed.
 
 ```sh
 python verify.py --bundle bundle-protoprimer-143 --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2
 ```
 
-The check runs offline. Look for 53 recomputed cells, `ROOT CHECK: PASS` and
-`VERDICT: VERIFIED (root matches the published root)`. A different hash must give a nonzero exit status.
-The hash pins the manifest. To establish provenance, compare it with a copy you obtained independently.
-Without `--root`, the verifier checks internal consistency only.
-
-**Already inside the bundle?** Run `python ../verify.py --bundle . --root 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2`.
-The sealed copy of `verify.py` inside the bundle ignores command-line flags. Changing that historical file
-would change the published hash. See the [original reproduction](https://github.com/NexumCorpus/glass-receipt/pull/1).
-
-**Don't take the verifier's word either.** `python selftest.py` (same requirements, under a second) forges two copies of
-the bundle with the manifest rebuilt and checks what the verifier says about each:
-
-```
-ok   case 1, untouched: VERIFIED, ROOT matches
-ok   case 2, table cell forged: #148 suite 1462 -> 1463 pass: NOT VERIFIED, ROOT differs
-       - #148 full suite: report says '1463 pass', logs say 1462 passed, 0 failed
-ok   case 3, prose forged: 'Correct, minimal' -> 'Correct, elegant': NOT VERIFIED, ROOT differs
-SELFTEST: PASS
+```text
+PROFILE: protoprimer-143
+INTEGRITY: PASS
+REPLAY: PASS (53/53 cells recomputed)
+ROW: PASS
+ROOT: 209eab8facfd85798cd08f557224e48a55bf3ba76982f814568b1c0a49658be2
+ROOT CHECK: PASS
+VERDICT: VERIFIED (root matches the supplied root)
 ```
 
-Case 3 is the limit, stated: replay cannot see prose. The forgery is caught only because its ROOT differs from the
-published one, which is why the self-test passes `--root`.
-CI runs all three commands on Linux and Windows, Python 3.8 and 3.13.
+The [report](bundle-protoprimer-143/report.md) compares 13 proposed fixes for
+[protoprimer #143](https://github.com/uvsmtid/protoprimer/issues/143).
+For each PR, the verifier checks suite counts, working tree status after `./prime`,
+the referee score and whether the PR's own tests caught planted breaks.
+One more comparison covers the original `main` suite.
 
-## The first bundle: 13 competing PRs on uvsmtid/protoprimer#143
+Add `--json` to see each measurement alongside its evidence path. For instance, PR #147
+has **1,474 passes and two failures**. A report claiming 1,476 passes fails replay
+even after someone rebuilds the manifest.
 
-`bundle-protoprimer-143/report.md` triages 13 agent-written pull requests for one bounty: full test suite, `./prime` clean
-tree, a 17-check referee written from the issue text, and planted breaks to see whether each PR's own tests notice.
-The verifier replays the ranking table (test counts, clean tree, referee score, own tests vs breaks) from `evidence/`.
-It does not re-run the suites (about 2 hours on WSL), and the prose is not replayed.
+## Make a smaller receipt
 
-What happened after (stated plainly): the issue closed about 8 hours after the report was ready, and the bounty went to a
-later PR (#159). That PR keeps `bash` when installed, which our referee had first scored as a defect. The referee check
-was wrong, not the maintainer; it is fixed (R2 v2) and the report carries a dated revision. PRs are named by number only.
+This synthetic example contains two PRs and a baseline. PR #102 has one failing test.
+The reviewer requires both PRs with `--suites 101,102`. The baseline is always required.
 
-## Does it work? (trial 1, [TRIAL-1.md](TRIAL-1.md))
+```sh
+python -I make_bundle.py examples/suites.tsv example-receipt
+python -I verify.py --bundle example-receipt --suites 101,102 --root 7fd1040167870a03a4c68836209d6db7aac15039b0189a04f79dbbb2f6a51559
+```
 
-A fresh Claude Haiku with no context got two folders, one clean and one with a single table cell forged *and the
-manifest rebuilt*. It rejected the forgery (naming the exact cell) and trusted the clean one, in 55 seconds. It also found
-a real counting error in our own report ("4 of 13" defective PRs, 3 named), which we fixed. n = 1 verifier, one tamper
-type: a start, not a proof.
+Expect `3/3`, `ROW: N/A` and `VERDICT: VERIFIED`. The builder refuses to replace
+an existing directory. Pick a fresh output name for a second run.
+[Use your own summaries](README-bundle.md) or inspect [the three input lines](examples/suites.tsv).
 
-Trial 2 ([TRIAL-2.md](TRIAL-2.md)) forged prose instead, with a different verifier model (Sonnet) working from this
-public repo. The local verdict said VERIFIED for the forgery, as predicted. The model still refused it, because it
-compared the files with the published ones and named the changed line. That's why the published ROOT matters, and
-why `verify.py` now says "root not checked" unless you give it `--root`. Trial 3 ([TRIAL-3.md](TRIAL-3.md)) re-ran the
-blind check with a fresh Haiku and no contamination. It caught a prose forgery that didn't change the meaning, at the
-exact line, in 116 s. That makes 6 of 6 correct calls across 3 trials.
+## Read the verdict
 
-## What it does not claim
+| Verdict | Exit | Meaning |
+| --- | --- | --- |
+| `VERIFIED` | 0 | All required checks passed and the supplied manifest hash matched. |
+| `CONSISTENT` | 0 | All internal checks passed. No expected hash was supplied. |
+| `NOT VERIFIED` | 1 | A required check failed, input was unreadable or the supplied hash differed. |
+| Usage error | 2 | Fix the arguments and run again. |
 
-- It does not re-run the 13 test suites. It checks that the report matches the logs, not that the logs are honest.
-- Prose and the `Diff` column are not replayed. Only the published ROOT protects them.
-- Three trials, one verifier each, two tamper types. This is evidence that the idea works, not a security proof.
+For a release decision, obtain the expected root from an independent, trusted record
+and pass it with `--root`. A hash copied from the same delivery only demonstrates
+agreement with that delivery. The example roots here are reproducibility checks.
+The verifier cannot authenticate an author, witness a run or establish whether a log
+was fabricated. It never runs the tests described in the receipt.
 
-## Files
+**Use the current [verifier](verify.py) outside the receipt.** The sealed historical
+copy inside the example [ignores CLI flags](https://github.com/NexumCorpus/glass-receipt/pull/1).
+From inside that directory, run `python -I ../verify.py --bundle .` with the original
+`--root` above. With no arguments the current verifier selects the sealed example and
+reports consistency. It no longer scans neighboring folders.
 
-- `verify.py`: the current verifier. Use this copy for all bundles.
-- `make_bundle.py`: how the bundle is built from the triage logs (author paths are local; shown for transparency).
-- `selftest.py`: the forgery check above.
-- `TRIAL-1.md` to `TRIAL-3.md`: trial protocols, kill rules written before each ran, and results.
+## Try to fool it
 
-## Where it sits
+```sh
+python -I selftest.py
+python -B -m unittest -v
+```
 
-Glass Receipt is the publishing format of [Nexum Corpus](https://github.com/NexumCorpus): instruments for verifiable
-machine work. MIT licensed.
+The self-test edits temporary copies. A changed count fails replay. Changed prose passes
+replay but differs from the original root. Removing every evidence file fails replay
+even with a **matching new root**. The tests also remove all 53 required inputs one at a
+time and check malformed records, incorrect PR attribution and incomplete reports.
 
-Built by Claude, directed by Nexum Corpus.
+## What the original trial taught us
+
+The report recommended #148. The maintainer merged a later PR, #159, that kept
+`bash` when installed. Our first referee penalized that behavior. The report records
+the correction. A replayable score can still reflect a poor criterion.
+
+[Trial 1](TRIAL-1.md), [trial 2](TRIAL-2.md) and [trial 3](TRIAL-3.md) preserve the original
+blind reviews, including a contamination risk in trial 2. They describe the historical verifier.
+No trial established general accuracy or independent adoption.
+
+A [Nexum Corpus](https://github.com/NexumCorpus) project. [MIT license](LICENSE).
